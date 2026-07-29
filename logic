@@ -1,0 +1,125 @@
+"""
+Interactive CLI that uses dungeon.py core logic.
+Sensible defaults: max_hp=100, HP clamped to [0, max_hp], case-insensitive inputs.
+Adds two special numeric choices:
+  - Enter '6' to run the pytest suite (test_dungeon.py).
+  - Enter '7' to print a summary of the improved/testable design and usage.
+"""
+from dungeon import GameState, open_left, open_middle, open_right
+import sys
+
+def prompt_yes_no(prompt: str) -> bool:
+    resp = input(prompt + " (yes/no): ").strip().lower()
+    return resp in ("y", "yes")
+
+def run_tests():
+    """Try to run pytest: first via import, then via subprocess. Print results and guidance."""
+    print("\n--- Running tests (test_dungeon.py) ---")
+    try:
+        import pytest
+        # pytest.main returns an exit code (0 success)
+        res = pytest.main(['-q', 'test_dungeon.py'])
+        print(f"\npytest finished with exit code {res}\n")
+        return
+    except Exception as ex:
+        print("Could not run pytest via import:", ex)
+
+    # Fallback to subprocess calls
+    try:
+        import subprocess
+        import shutil
+        pytest_exe = shutil.which('pytest')
+        if pytest_exe:
+            print("Running 'pytest -q test_dungeon.py' via subprocess...")
+            completed = subprocess.run([pytest_exe, '-q', 'test_dungeon.py'])
+            print(f"\npytest finished with exit code {completed.returncode}\n")
+        else:
+            print("No pytest executable found; trying 'python -m pytest test_dungeon.py' ...")
+            completed = subprocess.run([sys.executable, '-m', 'pytest', 'test_dungeon.py'])
+            print(f"\npytest finished with exit code {completed.returncode}\n")
+    except Exception as ex2:
+        print("Could not run pytest via subprocess either:", ex2)
+        print("Please install pytest (pip install pytest) and run: pytest test_dungeon.py\n")
+
+def show_improved_version():
+    """Print a concise summary of the improved, testable design and usage instructions."""
+    msg = """
+--- Improved / Testable Design Summary ---
+
+Files:
+- dungeon.py   : Pure game logic. Exposes GameState dataclass and functions: open_left, open_middle, open_right, take_damage, heal.
+- play_dungeon.py : This interactive CLI that uses dungeon.py.
+- test_dungeon.py : Pytest unit tests that exercise the core behavior.
+
+Key points:
+- GameState (dataclass) holds state; pure functions accept and return GameState so logic is testable.
+- HP is clamped between 0 and max_hp; fountain is single-use; left room gives key and may contain a mimic.
+- Tests verify damage, healing cap, fountain single-use, key/escape behavior, and mimic chest.
+
+How to run:
+- Play interactively: python play_dungeon.py
+- Run tests manually: pytest test_dungeon.py   (or python -m pytest test_dungeon.py)
+- From this CLI you can also:
+    * Type '6' to attempt running the test suite from the CLI.
+    * Type '7' to show this message again.
+
+------------------------------------------
+"""
+    print(msg)
+
+def main():
+    name = input("Enter your knight's name: ").strip() or "Knight"
+    state = GameState(player_name=name, hp=100, max_hp=100, has_key=False, fountain_available=True)
+
+    print(f"\n--- WELCOME TO THE DUNGEON, {state.player_name.upper()} ---")
+    print("You wake up in a dark stone room. There are three doors in front of you: LEFT, MIDDLE, and RIGHT.")
+    print("Special commands: '6' = run tests, '7' = show improved/testable design info, 'quit' to exit.\n")
+
+    while state.hp > 0:
+        print(f"HP: {state.hp}/{state.max_hp}")
+        choice = input("Do you open LEFT, MIDDLE, or RIGHT door? (or type '6', '7', 'quit'): ").strip().lower()
+
+        if choice in ("left", "l"):
+            print()
+            search = prompt_yes_no("You see a chest. Do you want to search it?")
+            state, messages = open_left(state, search_chest=search)
+            for m in messages:
+                print(m)
+            print()
+
+        elif choice in ("middle", "m"):
+            print()
+            state, messages = open_middle(state)
+            for m in messages:
+                print(m)
+            print()
+
+        elif choice in ("right", "r"):
+            print()
+            state, messages, result = open_right(state)
+            for m in messages:
+                print(m)
+            if result == "escaped":
+                break
+            print()
+
+        elif choice == "6":
+            # Run tests from CLI
+            run_tests()
+
+        elif choice == "7":
+            # Show improved/testable design summary
+            show_improved_version()
+
+        elif choice in ("quit", "q", "exit"):
+            print("Quitting the dungeon. See you next time.")
+            break
+
+        else:
+            print("Invalid choice! Choose 'left', 'middle', 'right', '6', '7', or 'quit'.\n")
+
+    if state.hp <= 0:
+        print("\nGame Over! You ran out of HP.")
+
+if __name__ == "__main__":
+    main()
